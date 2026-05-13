@@ -94,7 +94,9 @@ class AccountViewer(wx.Panel):
 	def on_info(self, event):
 		with AccountInfo(self, self.account) as dlg:
 			dlg.ShowModal()
-	
+		self.addButton.Enabled = self.account.active
+		self.display_summary()
+
 	def onAdd(self, event):
 		if not self.account.active:
 			return
@@ -148,11 +150,7 @@ class AccountViewer(wx.Panel):
 				session.delete(record)
 
 			session.commit()
-
-	def onSettings(self, event):
-		AccountSettingsDialog(self.Parent, self.account)
-		self.display_summary()
-		self.addButton.Enabled = self.account.active
+			self.display_summary()
 	def onBack(self, event):
 		self.Hide()
 		del self.Parent.panels[1]

@@ -20,7 +20,7 @@ def get_events(account, reverse=False):
 
 
 def check_for_updates(quiet=False):
-	url = "https://raw.githubusercontent.com/sulaiman-alqusaimi/accountant/master/update_info.json"
+	url = "https://sulaiman-alqusaimi.com/media/versions/accountant_version_info.json"
 	try:
 		r = requests.get(url)
 		if r.status_code != 200:
