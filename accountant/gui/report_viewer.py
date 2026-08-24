@@ -47,20 +47,26 @@ class Report(wx.Dialog):
 
 """
 		events = get_events(self.account)
+		running_total = 0
 		for event in events:
 			if type(event) == Product:
+				running_total += event.price
 				report += "الحدث: منتج جديد\n"
 				report += f"""اسم المنتج: {event.name}
 السعر: {event.price if event.price - int(event.price) != 0.0 else int(event.price)} ريال
 رقم الهاتف: {event.phone}
 التاريخ: {event.date.strftime("%d/%m/%Y %I:%M %p")}
+إجمالي الحساب بعد العملية: {round(running_total, 3) if running_total - int(running_total) != 0.0 else int(running_total)} ريال
 
 """
 			elif type(event) == Payment:
+				running_total -= event.amount
 				report += "الحدث: دفع مبلغ\n"
 				report += f"""المبلغ المدفوع: {event.amount if event.amount - int(event.amount) != 0.0 else int(event.amount)} ريال
 التاريخ: {event.date.strftime("%d/%m/%Y %I:%M %p")}
-رقم الهاتف: {event.phone}"""
+رقم الهاتف: {event.phone}
+إجمالي الحساب بعد العملية: {round(running_total, 3) if running_total - int(running_total) != 0.0 else int(running_total)} ريال
+"""
 				if event.notes:
 					report += f"ملاحظات الدفع: \n{event.notes}"
 				report += "\n\n"
@@ -166,8 +172,10 @@ f"""<html lang='ar' dir='rtl'>
 	<h2>المنتجات والمدفوعات</h2>
 """
 
+		running_total = 0
 		for event in events:
 			if isinstance(event, Product):
+				running_total += event.price
 				report += f"""
 		<div class='event-title'>الحدث: منتج جديد</div>
 		<table>
@@ -175,15 +183,18 @@ f"""<html lang='ar' dir='rtl'>
 			<tr><th>السعر</th><td>{event.price if event.price - int(event.price) != 0.0 else int(event.price)} ريال</td></tr>
 			<tr><th>رقم الهاتف</th><td>{event.phone}</td></tr>
 			<tr><th>التاريخ</th><td>{event.date.strftime("%d/%m/%Y %I:%M %p")}</td></tr>
+			<tr><th>إجمالي الحساب بعد العملية</th><td>{round(running_total, 3) if running_total - int(running_total) != 0.0 else int(running_total)} ريال</td></tr>
 		</table>
 		"""
 			elif isinstance(event, Payment):
+				running_total -= event.amount
 				report += f"""
 		<div class='event-title'>الحدث: دفع مبلغ</div>
 		<table>
 			<tr><th>المبلغ المدفوع</th><td>{event.amount if event.amount - int(event.amount) != 0.0 else int(event.amount)} ريال</td></tr>
 			<tr><th>التاريخ</th><td>{event.date.strftime("%d/%m/%Y %I:%M %p")}</td></tr>
 			<tr><th>رقم الهاتف</th><td>{event.phone}</td></tr>
+			<tr><th>إجمالي الحساب بعد العملية</th><td>{round(running_total, 3) if running_total - int(running_total) != 0.0 else int(running_total)} ريال</td></tr>
 			<tr><th>ملاحظات الدفع</th><td>{event.notes}</td></tr>
 		</table>
 		"""

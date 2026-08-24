@@ -6,7 +6,7 @@ from gui.main_window import MainWindow
 import wx
 
 import sys
-
+from utiles import play
 
 
 def isOtherInstance():
@@ -29,4 +29,5 @@ locale = wx.Locale(wx.LANGUAGE_ARABIC)
 
 
 MainWindow()
+play("startup")
 app.MainLoop()
