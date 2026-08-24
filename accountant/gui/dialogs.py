@@ -1,5 +1,5 @@
 import wx
-from utiles import get_events, play, save_html_receet, save_pdf_receet, format_number
+from utiles import get_events, play, save_html_receet, save_pdf_receet, save_image_receet, format_number
 from database import add_account, get_account_by_id as Account, Product, Payment, Notification, session
 import pyperclip
 import subprocess
@@ -325,9 +325,11 @@ class EventsHistory(wx.Dialog):
 		deleteItem = context.Append(-1, "حذف العملية")
 		html = context.Append(-1, "استخراج الإيصال بصيغة HTML")
 		pdf = context.Append(-1, "استخراج الإيصال بصيغة PDF")
+		image = context.Append(-1, "استخراج الإيصال كصورة PNG")
 		self.Bind(wx.EVT_MENU, self.onDelete, deleteItem)
 		self.Bind(wx.EVT_MENU, self.onHtml, html)
 		self.Bind(wx.EVT_MENU, self.onPdf, pdf)
+		self.Bind(wx.EVT_MENU, self.onImage, image)
 		self.eventsBox.Bind(wx.EVT_CONTEXT_MENU, lambda e: self.eventsBox.PopupMenu(context) if self.eventsBox.Selection != -1 else None)
 	def onPdf(self, event):
 		selection = self.eventsBox.GetClientData(self.eventsBox.Selection)
@@ -348,6 +350,16 @@ class EventsHistory(wx.Dialog):
 		
 		res = save_html_receet(selection)
 		if wx.MessageBox(f"تم استخراج الإيصال إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
+			subprocess.run(f"""explorer /select,"{res}" """)
+
+	def onImage(self, event):
+		selection = self.eventsBox.GetClientData(self.eventsBox.Selection)
+		try:
+			res = save_image_receet(selection)
+		except Exception as e:
+			wx.MessageBox(f"تعذر استخراج الإيصال كصورة:\n{e}", "خطأ", wx.ICON_ERROR, parent=self)
+			return
+		if wx.MessageBox(f"تم استخراج الإيصال كصورة إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
 			subprocess.run(f"""explorer /select,"{res}" """)
 
 		
@@ -490,6 +502,8 @@ class SummaryDialog(wx.Dialog):
 			export_pdf.Bind(wx.EVT_BUTTON, self.onPdf)
 			export_html = wx.Button(p, -1, "التصدير بصيغة HTML...")
 			export_html.Bind(wx.EVT_BUTTON, self.onHtml)
+			export_image = wx.Button(p, -1, "التصدير كصورة PNG...")
+			export_image.Bind(wx.EVT_BUTTON, self.onImage)
 
 		closeButton = wx.Button(p, wx.ID_CANCEL, "إغلاق")
 
@@ -506,6 +520,15 @@ class SummaryDialog(wx.Dialog):
 	def onPdf(self, event):
 		res = save_pdf_receet(self.data)
 		if wx.MessageBox(f"تم استخراج الإيصال إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
+			subprocess.run(f"""explorer /select,"{res}" """)
+
+	def onImage(self, event):
+		try:
+			res = save_image_receet(self.data)
+		except Exception as e:
+			wx.MessageBox(f"تعذر استخراج الإيصال كصورة:\n{e}", "خطأ", wx.ICON_ERROR, parent=self)
+			return
+		if wx.MessageBox(f"تم استخراج الإيصال كصورة إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
 			subprocess.run(f"""explorer /select,"{res}" """)
 
 			

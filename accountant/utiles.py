@@ -1,3 +1,4 @@
+import html
 import json
 import application
 from threading import Thread
@@ -5,6 +6,8 @@ import requests
 import wx
 from winsound import PlaySound
 import os
+import subprocess
+import tempfile
 from database import Product, Payment
 from config import config_get
 import pdfkit
@@ -51,217 +54,190 @@ def play(sound):
 		PlaySound(path, 1)
 
 
+def _escape(value):
+	return html.escape(str(value if value is not None else ""))
+
+
+def _bdi(value):
+	return f"""<bdi dir="auto">{_escape(value)}</bdi>"""
+
+
+def _detail_row(label, value, important=False):
+	value_class = "value highlight" if important else "value"
+	return f"""
+		<div class="detail-row">
+			<div class="label">{_escape(label)}</div>
+			<div class="{value_class}">{_bdi(value)}</div>
+		</div>"""
+
+
+def _receipt_path_info(data, extension):
+	if isinstance(data, Product):
+		title = f"إيصال المنتج_رقم {data.id}_{data.account.name}.{extension}"
+		path = os.path.join(config_get("default_path"), data.account.name, "المنتجات")
+	elif isinstance(data, Payment):
+		title = f"إيصال الدفع_رقم {data.id}_{data.account.name}.{extension}"
+		path = os.path.join(config_get("default_path"), data.account.name, "المدفوعات")
+	else:
+		raise TypeError("نوع الإيصال غير مدعوم")
+	return path, title
+
+
+def _wkhtml_exe(name):
+	return os.path.join(os.getcwd(), "wkhtmltopdf", "bin", name)
+
+
 def prepare_receet(obj):
 	if isinstance(obj, Payment):
-		template = \
-		f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>إيصال دفع</title>
-	<style>
-		body {{
-			font-family: Arial, sans-serif;
-			background-color: #f4f4f4;
-			margin: 0;
-			padding: 0;
-			display: flex;
-			justify-content: center;
-			align-items: center;
-			min-height: 100vh;
-		}}
-		.receipt-container {{
-			max-width: 400px;
-			background-color: #fff;
-			padding: 20px;
-			border-radius: 8px;
-			box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-		}}
-		.header, .footer {{
-			text-align: center;
-			margin-bottom: 20px;
-			color: #555;
-		}}
-		.header h2, .footer p {{
-			margin: 0;
-			font-weight: normal;
-		}}
-		.details {{
-			margin-bottom: 15px;
-		}}
-		.details div {{
-			display: block;
-			justify-content: space-between;
-			margin-bottom: 8px;
-			font-size: 16px;
-		}}
-		.details div span {{
-			color: #333;
-		}}
-		.highlight {{
-			font-weight: bold;
-			color: #007bff;
-		}}
-		.total {{
-			display: flex;
-			justify-content: space-between;
-			font-size: 18px;
-			font-weight: bold;
-			margin-top: 15px;
-		}}	
-		</style>
-</head>
-<body>
-
-<div class="receipt-container">
-	<!-- Header Section -->
-	<div class="header">
-		<h2>إيصال دفع</h2>
-		<p>اسم العميل: {obj.account.name}</p>
-		<p>رقم الهاتف: {obj.phone}</p>
-	</div>
-
-	<!-- Payment Details -->
-	<div class="details">
-		<div>
-			<span>التاريخ والوقت: </span>
-			<span class="highlight">{obj.date.strftime("%d/%m/%Y %I:%M %p") } </span>
-		</div>
-		<div>
-			<span>المبلغ المضاف: </span>
-			<span class="highlight">{format_number(obj.amount)} ريال</span>
-		</div>
-		<div>
-			<span>الحساب السابق: </span
-			<span>{format_number(obj.account.total + obj.amount)} ريال</span>
-		</div>
-		<div class="total">
-			<span>إجمالي الحساب: </span>
-			<span class="highlight">{format_number(obj.account.total)} ريال</span>
-		</div>
-	</div>
-
-	<!-- Footer Section -->
-	<div class="footer">
-		<p>شكراً لاستخدامكم خدماتنا</p>
-	</div>
-</div>
-
-</body>
-</html>
-"""
+		title = "إيصال دفع"
+		subtitle = f"اسم العميل: {_bdi(obj.account.name)}"
+		rows = [
+			("رقم الهاتف", obj.phone, False),
+			("التاريخ والوقت", obj.date.strftime("%d/%m/%Y %I:%M %p"), True),
+			("المبلغ المضاف", f"{format_number(obj.amount)} ريال", True),
+			("الحساب السابق", f"{format_number(obj.account.total + obj.amount)} ريال", False),
+			("إجمالي الحساب", f"{format_number(obj.account.total)} ريال", True),
+		]
+		if obj.notes:
+			rows.append(("ملاحظات الدفع", obj.notes, False))
 	elif isinstance(obj, Product):
-			template = \
-		f"""<!DOCTYPE html>
+		title = "إيصال المنتج"
+		subtitle = f"اسم العميل: {_bdi(obj.account.name)}"
+		rows = [
+			("رقم الهاتف", obj.phone, False),
+			("اسم المنتج", obj.name, False),
+			("القيمة", f"{format_number(obj.price)} ريال", True),
+			("التاريخ والوقت", obj.date.strftime("%d/%m/%Y %I:%M %p"), True),
+			("إجمالي الحساب الحالي", f"{format_number(obj.account.total)} ريال", True),
+		]
+	else:
+		raise TypeError("نوع الإيصال غير مدعوم")
+
+	details = "".join(
+		_detail_row(label, value, important)
+		for label, value, important in rows
+	)
+
+	template = f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>إيصال المنتج</title>
+	<title>{_escape(title)}</title>
 	<style>
+		* {{
+			box-sizing: border-box;
+		}}
+		html {{
+			direction: rtl;
+		}}
 		body {{
-			font-family: Arial, sans-serif;
-			background-color: #f4f4f4;
+			font-family: Tahoma, Arial, sans-serif;
+			background-color: #eef3f8;
+			color: #17202a;
 			margin: 0;
-			padding: 0;
-			display: flex;
-			justify-content: center;
-			align-items: center;
-			min-height: 100vh;
+			padding: 32px;
+			width: 720px;
+			text-align: right;
 		}}
 		.receipt-container {{
-			max-width: 400px;
+			width: 100%;
 			background-color: #fff;
-			padding: 20px;
-			border-radius: 8px;
-			box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+			border: 1px solid #d8e1eb;
+			border-radius: 14px;
+			box-shadow: 0 18px 45px rgba(23, 32, 42, 0.14);
+			overflow: hidden;
 		}}
-		.header, .footer {{
-			text-align: center;
-			margin-bottom: 20px;
-			color: #555;
+		.header {{
+			background-color: #0f4c81;
+			color: #fff;
+			padding: 26px 30px 24px;
+			border-bottom: 5px solid #19a7ce;
 		}}
-		.header h2, .footer p {{
+		.header h1 {{
 			margin: 0;
-			font-weight: normal;
+			font-size: 30px;
+			font-weight: bold;
+			line-height: 1.4;
+		}}
+		.header p {{
+			margin: 8px 0 0;
+			font-size: 16px;
+			color: #dff6ff;
+			line-height: 1.8;
 		}}
 		.details {{
-			margin-bottom: 15px;
+			padding: 24px 30px 10px;
 		}}
-		.details div {{
-			display: block;
-			justify-content: space-between;
-			margin-bottom: 8px;
-			font-size: 16px;
+		.detail-row {{
+			display: table;
+			width: 100%;
+			table-layout: fixed;
+			border-bottom: 1px solid #edf1f5;
+			padding: 12px 0;
 		}}
-		.details div span {{
-			color: #333;
+		.detail-row:last-child {{
+			border-bottom: 0;
+		}}
+		.label, .value {{
+			display: table-cell;
+			vertical-align: top;
+			font-size: 17px;
+			line-height: 1.9;
+			white-space: pre-line;
+			overflow-wrap: break-word;
+			word-wrap: break-word;
+			text-align: right;
+			direction: rtl;
+		}}
+		.label {{
+			width: 38%;
+			color: #627386;
+			padding-left: 18px;
+		}}
+		.value {{
+			color: #182433;
+			font-weight: bold;
 		}}
 		.highlight {{
-			font-weight: bold;
-			color: #007bff;
+			color: #0f4c81;
 		}}
-		.total {{
-			display: flex;
-			justify-content: space-between;
-			font-size: 18px;
-			font-weight: bold;
-			margin-top: 15px;
-		}}	
+		bdi {{
+			unicode-bidi: embed;
+		}}
+		.footer {{
+			margin: 8px 30px 30px;
+			padding: 16px 18px;
+			background-color: #f6fafc;
+			border: 1px solid #e5edf4;
+			border-radius: 10px;
+			color: #526170;
+			text-align: center;
+			font-size: 15px;
+			line-height: 1.8;
+		}}
 		</style>
 </head>
 <body>
-
 <div class="receipt-container">
-	<!-- Header Section -->
 	<div class="header">
-		<h2>إيصال المنتج</h2>
-		<p>اسم العميل: {obj.account.name}</p>
-		<p>رقم الهاتف: {obj.phone}</p>
+		<h1>{_escape(title)}</h1>
+		<p>{subtitle}</p>
 	</div>
-
-	<!-- Payment Details -->
 	<div class="details">
-			<div>
-			<span>اسم المنتج: </span
-			<span>{obj.name}</span>
-		</div>
-		<div>
-			<span>القيمة: </span>
-			<span class="highlight">{format_number(obj.price)} ريال</span>
-		</div>
-
-		<div>
-			<span>التاريخ والوقت: </span>
-			<span class="highlight">{obj.date.strftime("%d/%m/%Y %I:%M %p") }</span>
-		</div>
-		<div class="total">
-			<span>إجمالي الحساب الحالي: </span>
-			<span class="highlight">{format_number(obj.account.total)} ريال</span>
-		</div>
+{details}
 	</div>
-
-	<!-- Footer Section -->
 	<div class="footer">
 		<p>شكراً لاستخدامكم خدماتنا</p>
 	</div>
 </div>
-
 </body>
 </html>
 """
 	return template
 
 def save_html_receet(data):
-	if isinstance(data, Product):
-		title = f"إيصال المنتج_رقم {data.id}_{data.account.name}.html"
-		path = os.path.join(config_get("default_path"), data.account.name, "المنتجات")
-	elif isinstance(data, Payment):
-		title = f"إيصال الدفع_رقم {data.id}_{data.account.name}.html"
-		path = os.path.join(config_get("default_path"), data.account.name, "المدفوعات")
-
-
+	path, title = _receipt_path_info(data, "html")
 	receet = prepare_receet(data)
 
 	try:
@@ -275,14 +251,7 @@ def save_html_receet(data):
 
 
 def save_pdf_receet(data):
-	if isinstance(data, Product):
-		title = f"إيصال المنتج_رقم {data.id}_{data.account.name}.pdf"
-		path = os.path.join(config_get("default_path"), data.account.name, "المنتجات")
-	elif isinstance(data, Payment):
-		title = f"إيصال الدفع_رقم {data.id}_{data.account.name}.pdf"
-		path = os.path.join(config_get("default_path"), data.account.name, "المدفوعات")
-
-
+	path, title = _receipt_path_info(data, "pdf")
 	receet = prepare_receet(data)
 
 	try:
@@ -290,7 +259,47 @@ def save_pdf_receet(data):
 	except FileExistsError:
 		pass
 	path = os.path.join(path, title)
-	exe = os.path.join(os.getcwd(), "wkhtmltopdf", "bin", "wkhtmltopdf.exe")
+	exe = _wkhtml_exe("wkhtmltopdf.exe")
 	config = pdfkit.configuration(wkhtmltopdf=exe)
 	pdfkit.from_string(receet, path, configuration=config)
+	return path
+
+
+def save_image_receet(data):
+	path, title = _receipt_path_info(data, "png")
+	receet = prepare_receet(data)
+
+	try:
+		os.makedirs(path, exist_ok=True)
+	except FileExistsError:
+		pass
+	path = os.path.join(path, title)
+	exe = _wkhtml_exe("wkhtmltoimage.exe")
+	temp_file = tempfile.NamedTemporaryFile("w", delete=False, suffix=".html", encoding="utf-8")
+	try:
+		with temp_file:
+			temp_file.write(receet)
+		result = subprocess.run(
+			[
+				exe,
+				"--encoding", "utf-8",
+				"--format", "png",
+				"--quality", "100",
+				"--width", "720",
+				temp_file.name,
+				path,
+			],
+			capture_output=True,
+			text=True,
+			encoding="utf-8",
+			errors="replace",
+		)
+		if result.returncode != 0:
+			message = result.stderr.strip() or result.stdout.strip() or "تعذر إنشاء الصورة"
+			raise RuntimeError(message)
+	finally:
+		try:
+			os.unlink(temp_file.name)
+		except OSError:
+			pass
 	return path
