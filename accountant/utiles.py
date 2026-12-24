@@ -3,12 +3,14 @@ import json
 import application
 from threading import Thread
 import requests
+from packaging.version import Version
 import wx
 from winsound import PlaySound
 import os
 import subprocess
 import tempfile
 from database import Product, Payment
+from wifi import WifiReceipt
 from config import config_get
 import pdfkit
 
@@ -34,15 +36,15 @@ def check_for_updates(quiet=False):
 			) if not quiet else None
 			return
 		info = r.json()
-		if application.version != info["version"]:
-			message = wx.MessageBox("هناك تحديث جديد متوفر. هل ترغب في تنزيله الآن؟", "تحديث جديد", parent=wx.GetApp().GetTopWindow(), style=wx.YES_NO)
+		if Version(info["version"]) > Version(application.version):
 			url = info["url"]
+			message = wx.MessageBox("هناك تحديث جديد متوفر. هل ترغب في تنزيله الآن؟", "تحديث جديد", parent=wx.GetApp().GetTopWindow(), style=wx.YES_NO)
 			if message == wx.YES:
 				from gui.update_dialog import UpdateDialog
 				wx.CallAfter(UpdateDialog, wx.GetApp().GetTopWindow(), url)
 			return
-		wx.MessageBox("أنت تعمل الآن على آخر تحديث متوفر من التطبيق", "لا يوجد تحديث", parent=wx.GetApp().GetTopWindow()) if not quiet else None
-	except requests.ConnectionError:
+		wx.MessageBox("لا يوجد إصدار أحدث من الإصدار الحالي.", "لا يوجد تحديث", parent=wx.GetApp().GetTopWindow()) if not quiet else None
+	except (requests.RequestException, ValueError, KeyError, TypeError):
 		wx.MessageBox(
 			"حدث خطأ ما أثناء الاتصال بخدمة العثور على التحديثات. تأكد من وجود اتصال مستقر بالإنترنت ثم عاود المحاولة", 
 			"خطأ", 
@@ -52,6 +54,16 @@ def check_for_updates(quiet=False):
 def play(sound):
 		path = os.path.join("sounds", f"{sound}.wav")
 		PlaySound(path, 1)
+
+
+def export_finished(path):
+	if not os.path.getsize(path):
+		raise OSError("ملف التصدير فارغ.")
+	try:
+		play("report")
+	except RuntimeError:
+		# A missing audio device does not invalidate the exported file.
+		pass
 
 
 def _escape(value):
@@ -78,6 +90,9 @@ def _receipt_path_info(data, extension):
 	elif isinstance(data, Payment):
 		title = f"إيصال الدفع_رقم {data.id}_{data.account.name}.{extension}"
 		path = os.path.join(config_get("default_path"), data.account.name, "المدفوعات")
+	elif isinstance(data, WifiReceipt):
+		title = f"إيصال كرت وايفاي_{data.date:%Y%m%d_%H%M%S_%f}.{extension}"
+		path = os.path.join(config_get("default_path"), "كروت الوايفاي")
 	else:
 		raise TypeError("نوع الإيصال غير مدعوم")
 	return path, title
@@ -110,6 +125,10 @@ def prepare_receet(obj):
 			("التاريخ والوقت", obj.date.strftime("%d/%m/%Y %I:%M %p"), True),
 			("إجمالي الحساب الحالي", f"{format_number(obj.account.total)} ريال", True),
 		]
+	elif isinstance(obj, WifiReceipt):
+		title = "إيصال كرت وايفاي"
+		subtitle = f'رقم البطاقة: <bdi dir="ltr" class="card-code">{_escape(obj.code)}</bdi>'
+		rows = [(label, value, False) for label, value in obj.details()]
 	else:
 		raise TypeError("نوع الإيصال غير مدعوم")
 
@@ -165,6 +184,14 @@ def prepare_receet(obj):
 			font-size: 16px;
 			color: #dff6ff;
 			line-height: 1.8;
+		}}
+		.card-code {{
+			display: inline-block;
+			max-width: 100%;
+			color: #fff;
+			font: bold 24px Consolas, monospace;
+			white-space: pre-wrap;
+			word-wrap: break-word;
 		}}
 		.details {{
 			padding: 24px 30px 10px;
@@ -247,6 +274,7 @@ def save_html_receet(data):
 	path = os.path.join(path, title)
 	with open(path, "w", encoding="utf-8") as file:
 		file.write(receet)
+	export_finished(path)
 	return path
 
 
@@ -262,6 +290,7 @@ def save_pdf_receet(data):
 	exe = _wkhtml_exe("wkhtmltopdf.exe")
 	config = pdfkit.configuration(wkhtmltopdf=exe)
 	pdfkit.from_string(receet, path, configuration=config)
+	export_finished(path)
 	return path
 
 
@@ -302,4 +331,5 @@ def save_image_receet(data):
 			os.unlink(temp_file.name)
 		except OSError:
 			pass
+	export_finished(path)
 	return path

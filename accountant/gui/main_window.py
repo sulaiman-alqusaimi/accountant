@@ -8,6 +8,7 @@ from utiles import check_for_updates, play
 from config import config_get, config_set
 from threading import Thread
 from .settings import SettingsDialog
+from .wifi_cards import WifiMenu
 
 
 
@@ -183,6 +184,7 @@ class MainWindow(BaseFrame):
 		settings = mainMenu.Append(-1, "الإعدادات...")
 		exitItem = mainMenu.Append(-1, "خروج")
 		menubar.Append(mainMenu, "القائمة الرئيسية")
+		menubar.Append(WifiMenu(self), "كروت الوايفاي")
 		self.SetMenuBar(menubar)
 		self.Bind(wx.EVT_MENU, self.onSettings, settings)
 		self.Bind(wx.EVT_MENU, lambda e: wx.Exit(), exitItem)

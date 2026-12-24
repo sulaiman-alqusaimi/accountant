@@ -1,9 +1,12 @@
 
 import paths
-from sqlalchemy import create_engine, Column, Integer, String, Boolean, Float, Text, DateTime, ForeignKey
+from sqlalchemy import create_engine, inspect, Column, Integer, String, Boolean, Float, Text, DateTime, ForeignKey
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
+from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import os
 
 path = os.path.join(paths.data_path, "accountant.db")
@@ -103,4 +106,80 @@ class Notification(Base):
     account = relationship("Account", back_populates="notifications")
 
 
-Base.metadata.create_all(engine, checkfirst=True)
+class WifiCategory(Base):
+    __tablename__ = "wifi_categories"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False, unique=True)
+
+
+class WifiCard(Base):
+    __tablename__ = "wifi_cards"
+
+    id = Column(Integer, primary_key=True)
+    category_id = Column(Integer, ForeignKey("wifi_categories.id"), nullable=False, index=True)
+    code = Column(String, nullable=False, unique=True)
+
+
+class WifiSale(Base):
+    __tablename__ = "wifi_sales"
+
+    id = Column(Integer, primary_key=True)
+    code = Column(String, nullable=False, unique=True)
+    category = Column(String, nullable=False)
+    phone = Column(String, nullable=False)
+    customer = Column(String, nullable=False)
+    date = Column(DateTime, nullable=False)
+
+
+ACCOUNT_TABLES = [Account.__table__, Product.__table__, Payment.__table__, Notification.__table__]
+WIFI_TABLES = [WifiCategory.__table__, WifiCard.__table__, WifiSale.__table__]
+
+
+def backup_before_wifi(connection):
+    filename = connection.engine.url.database
+    if not filename or filename == ":memory:":
+        return
+    source = Path(filename)
+    prefix = f"{source.stem}.pre-wifi-{datetime.now():%Y%m%d-%H%M%S}-"
+    with NamedTemporaryFile(dir=source.parent, prefix=prefix, suffix=".tmp", delete=False) as temp:
+        pending = Path(temp.name)
+    try:
+        # SQLite includes committed WAL changes. Only publish a finished backup.
+        connection.exec_driver_sql("VACUUM INTO ?", (str(pending),))
+        pending.rename(pending.with_suffix(".db"))
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def initialize_database(bind):
+    existing = set(inspect(bind).get_table_names())
+    Base.metadata.create_all(bind, tables=ACCOUNT_TABLES, checkfirst=True)
+    if all(table.name in existing for table in WIFI_TABLES):
+        return True
+    try:
+        with bind.begin() as connection:
+            if existing:
+                backup_before_wifi(connection)
+            # sqlite3 otherwise commits individual CREATE statements independently.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            Base.metadata.create_all(connection, tables=WIFI_TABLES, checkfirst=True)
+    except (SQLAlchemyError, OSError):
+        # Accounts remain usable. Retry when the user next opens the Wi-Fi menu.
+        return False
+    return True
+
+
+wifi_ready = initialize_database(engine)
+
+
+def ensure_wifi_ready():
+    global wifi_ready
+    if not wifi_ready:
+        wifi_ready = initialize_database(engine)
+    if not wifi_ready:
+        raise ValueError(
+            "تعذر تجهيز جداول كروت الوايفاي. تأكد من وجود مساحة كافية وإمكانية الكتابة "
+            "في مجلد البيانات، ثم أعد المحاولة. يمكنك متابعة استخدام الحسابات."
+        )

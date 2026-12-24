@@ -1,6 +1,7 @@
 import wx
 from utiles import get_events, play, save_html_receet, save_pdf_receet, save_image_receet, format_number
 from database import add_account, get_account_by_id as Account, Product, Payment, Notification, session
+from wifi import WifiReceipt
 import pyperclip
 import subprocess
 import os 
@@ -489,14 +490,24 @@ class AccountSettingsDialog(wx.Dialog):
 
 class SummaryDialog(wx.Dialog):
 	def __init__(self, parent, summary, data=None):
-		super().__init__(parent, title="ملخص العملية")
+		super().__init__(parent, title="ملخص العملية", style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
 		self.data = data
-		self.CenterOnParent()
 		p = wx.Panel(self)
+		layout = wx.BoxSizer(wx.VERTICAL)
 		lbl = wx.StaticText(p, -1, "محتوى الملخص")
 		self.summaryBox = wx.TextCtrl(p, -1, value=summary, style=wx.TE_MULTILINE + wx.TE_READONLY + wx.HSCROLL)
+		self.summaryBox.SetName(lbl.GetLabelText())
+		self.summaryBox.SetMinSize(self.FromDIP((450, 180)))
+		layout.Add(lbl, 0, wx.ALL, 10)
+		layout.Add(self.summaryBox, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+		buttons = wx.BoxSizer(wx.HORIZONTAL)
 		copyButton = wx.Button(p, -1, "نسخ")
 		copyButton.Bind(wx.EVT_BUTTON, self.onCopy)
+		buttons.Add(copyButton)
+		if isinstance(self.data, WifiReceipt):
+			copy_code = wx.Button(p, label="نسخ رمز البطاقة")
+			copy_code.Bind(wx.EVT_BUTTON, self.onCopyCardCode)
+			buttons.Add(copy_code, 0, wx.LEFT, 5)
 		if self.data:
 			export_pdf = wx.Button(p, -1, "التصدير بصيغة pdf...")
 			export_pdf.Bind(wx.EVT_BUTTON, self.onPdf)
@@ -504,31 +515,45 @@ class SummaryDialog(wx.Dialog):
 			export_html.Bind(wx.EVT_BUTTON, self.onHtml)
 			export_image = wx.Button(p, -1, "التصدير كصورة PNG...")
 			export_image.Bind(wx.EVT_BUTTON, self.onImage)
+			for button in (export_pdf, export_html, export_image):
+				buttons.Add(button, 0, wx.LEFT, 5)
 
 		closeButton = wx.Button(p, wx.ID_CANCEL, "إغلاق")
-
+		buttons.Add(closeButton, 0, wx.LEFT, 5)
+		layout.Add(buttons, 0, wx.ALL | wx.ALIGN_CENTER, 10)
+		p.SetSizer(layout)
+		outer = wx.BoxSizer(wx.VERTICAL)
+		outer.Add(p, 1, wx.EXPAND)
+		self.SetSizerAndFit(outer)
+		self.CenterOnParent()
+		self.summaryBox.SetInsertionPoint(0)
+		self.summaryBox.SetFocus()
 		self.ShowModal()
 
 	def onCopy(self, event):
 		pyperclip.copy(self.summaryBox.Value)
 		self.summaryBox.SetFocus()
+
+	def onCopyCardCode(self, event):
+		pyperclip.copy(self.data.code)
+		self.summaryBox.SetFocus()
+
 	def onHtml(self, event):
-		res = save_html_receet(self.data)
-		if wx.MessageBox(f"تم استخراج الإيصال إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
-			subprocess.run(f"""explorer /select,"{res}" """)
+		self.export(save_html_receet)
 
 	def onPdf(self, event):
-		res = save_pdf_receet(self.data)
-		if wx.MessageBox(f"تم استخراج الإيصال إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
-			subprocess.run(f"""explorer /select,"{res}" """)
+		self.export(save_pdf_receet)
 
 	def onImage(self, event):
+		self.export(save_image_receet)
+
+	def export(self, save):
 		try:
-			res = save_image_receet(self.data)
+			res = save(self.data)
 		except Exception as e:
-			wx.MessageBox(f"تعذر استخراج الإيصال كصورة:\n{e}", "خطأ", wx.ICON_ERROR, parent=self)
+			wx.MessageBox(f"تعذر استخراج الإيصال:\n{e}", "خطأ", wx.ICON_ERROR, parent=self)
 			return
-		if wx.MessageBox(f"تم استخراج الإيصال كصورة إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
+		if wx.MessageBox("تم استخراج الإيصال إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
 			subprocess.run(f"""explorer /select,"{res}" """)
 
 			

@@ -1,7 +1,7 @@
 import subprocess
 import wx
 from database import Product, Payment
-from utiles import get_events, play
+from utiles import get_events, export_finished
 import pdfkit
 import os
 from config import config_get
@@ -35,7 +35,6 @@ class Report(wx.Dialog):
 
 		sizer.Add(sizer1)
 		p.SetSizer(sizer)
-		play("report")
 		self.ShowModal()
 	def display_report(self):
 		report = f"""اسم العميل: {self.account.name}
@@ -227,6 +226,7 @@ f"""<html lang='ar' dir='rtl'>
 		report = self.html_report()
 		with open(path, "w", encoding="utf-8") as file:
 			file.write(report)
+		export_finished(path)
 		self.report.SetFocus()
 		if wx.MessageBox(f"تم استخراج التقرير إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
 			subprocess.run(f"""explorer /select,"{path}" """)
@@ -242,6 +242,7 @@ f"""<html lang='ar' dir='rtl'>
 		config = pdfkit.configuration(wkhtmltopdf=exe)
 		report = self.html_report()
 		pdfkit.from_string(report, path, configuration=config)
+		export_finished(path)
 		self.report.SetFocus()
 		if wx.MessageBox(f"تم استخراج التقرير إلى المسار المحدد. هل تريد عرض الملف في الموقع المحفوظ؟", "نجاح", wx.YES_NO, parent=self) == wx.YES:
 			subprocess.run(f"""explorer /select,"{path}" """)
