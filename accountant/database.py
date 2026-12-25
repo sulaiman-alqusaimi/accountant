@@ -133,8 +133,14 @@ class WifiSale(Base):
     date = Column(DateTime, nullable=False)
 
 
+class ClearedWifiCode(Base):
+    __tablename__ = "wifi_cleared_codes"
+
+    fingerprint = Column(String(64), primary_key=True)
+
+
 ACCOUNT_TABLES = [Account.__table__, Product.__table__, Payment.__table__, Notification.__table__]
-WIFI_TABLES = [WifiCategory.__table__, WifiCard.__table__, WifiSale.__table__]
+WIFI_TABLES = [WifiCategory.__table__, WifiCard.__table__, WifiSale.__table__, ClearedWifiCode.__table__]
 
 
 def backup_before_wifi(connection):

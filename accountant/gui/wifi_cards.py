@@ -96,9 +96,11 @@ class SoldCardsDialog(CardsDialog):
         self.sales.SetMinSize(self.FromDIP((600, 240)))
         for receipt in receipts:
             self.sales.Append(receipt.summary().replace("\n", "، "), receipt)
-        show = self.button("عرض الإيصال...", self.show_receipt)
-        show.Enable(bool(receipts))
-        show.SetDefault()
+        self.show_button = self.button("عرض الإيصال...", self.show_receipt)
+        self.show_button.Enable(bool(receipts))
+        self.show_button.SetDefault()
+        self.clear_button = self.button("تفريغ السجل...", self.clear_history)
+        self.clear_button.Enable(bool(receipts))
         self.sales.Bind(wx.EVT_LISTBOX_DCLICK, action_handler(self, self.show_receipt))
         self.finish()
         if receipts:
@@ -111,6 +113,20 @@ class SoldCardsDialog(CardsDialog):
         receipt = self.sales.GetClientData(self.sales.Selection)
         show_card_receipt(self, receipt)
         self.sales.SetFocus()
+
+    def clear_history(self):
+        if not self.sales.Count:
+            return
+        if wx.MessageBox(
+            f"هل تريد حذف جميع إيصالات الكروت المباعة وعددها {self.sales.Count}؟\n"
+            "لا يمكن التراجع عن الحذف. لن تعود الكروت المباعة إلى المخزون.",
+            "تفريغ السجل", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
+        ) == wx.YES:
+            wifi.clear_sales()
+            self.sales.Clear()
+            self.show_button.Disable()
+            self.clear_button.Disable()
+            self.sales.SetFocus()
 
 
 class EntryDialog(CardsDialog):
@@ -141,30 +157,39 @@ class InventoryDialog(CardsDialog):
         self.actions = [
             self.button("إضافة كرت...", self.add_card),
             self.button("استيراد كروت من ملف TXT...", self.import_cards),
-            self.button("حذف الفئة وكروتها...", self.delete_category),
         ]
+        self.clear_button = self.button("تفريغ الفئة", self.clear_cards)
+        self.actions.append(self.button("حذف الفئة وكروتها...", self.delete_category))
+        self.categories.Bind(wx.EVT_LISTBOX, self.update_actions)
         self.finish()
         self.refresh()
 
     def refresh(self, selected_id=None):
         self.categories.Clear()
         for category in wifi.list_categories():
-            index = self.categories.Append(category_label(category), category.id)
+            index = self.categories.Append(category_label(category), category)
             if category.id == selected_id:
                 self.categories.SetSelection(index)
         if self.categories.Count and self.categories.Selection == wx.NOT_FOUND:
             self.categories.SetSelection(0)
-        for button in self.actions:
-            button.Enable(bool(self.categories.Count))
+        self.update_actions()
         if self.categories.Count:
             self.categories.SetFocus()
         else:
             self.new_category.SetFocus()
 
+    def update_actions(self, event=None):
+        selected = self.categories.Selection
+        for button in self.actions:
+            button.Enable(selected != wx.NOT_FOUND)
+        self.clear_button.Enable(
+            selected != wx.NOT_FOUND and self.categories.GetClientData(selected).remaining > 0
+        )
+
     def selected_id(self):
         if self.categories.Selection == wx.NOT_FOUND:
             raise ValueError("اختر فئة أولًا.")
-        return self.categories.GetClientData(self.categories.Selection)
+        return self.categories.GetClientData(self.categories.Selection).id
 
     def add_category(self):
         with EntryDialog(self, "إضافة فئة", "اسم الفئة") as dialog:
@@ -200,6 +225,16 @@ class InventoryDialog(CardsDialog):
             "نتيجة الاستيراد", wx.ICON_INFORMATION, self,
         )
 
+    def clear_cards(self):
+        category_id = self.selected_id()
+        if wx.MessageBox(
+            f"{self.categories.StringSelection}\nهل تريد حذف جميع الكروت المتبقية في هذه الفئة نهائيًا؟\n"
+            "سيصبح عدد الكروت 0 وستبقى الفئة وسجل المبيعات.",
+            "تفريغ الفئة", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
+        ) == wx.YES:
+            wifi.clear_cards(category_id)
+            self.refresh(category_id)
+
     def delete_category(self):
         category_id = self.selected_id()
         label = self.categories.StringSelection
@@ -209,6 +244,55 @@ class InventoryDialog(CardsDialog):
         ) == wx.YES:
             wifi.delete_category(category_id)
             self.refresh()
+
+
+SEARCH_TRANSLATION = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789", " -()+")
+
+
+def search_key(value):
+    return value.casefold().translate(SEARCH_TRANSLATION)
+
+
+class CustomerSearchDialog(CardsDialog):
+    def __init__(self, parent, customers):
+        super().__init__(parent, "البحث عن عميل")
+        # Keep the original choice index, including for customers with identical names.
+        self.customers = [(index, label, search_key(label)) for index, label in enumerate(customers, 1)]
+        query_label = wx.StaticText(self, label="اسم العميل أو رقم الهاتف")
+        self.query = wx.TextCtrl(self)
+        self.add_field(query_label, self.query)
+        results_label = wx.StaticText(self, label="نتائج البحث")
+        self.results = wx.ListBox(self, style=wx.LB_SINGLE | wx.LB_HSCROLL)
+        self.add_field(results_label, self.results, 1)
+        self.results.SetMinSize(self.FromDIP((380, 160)))
+        self.choose_button = self.button("اختيار العميل", self.choose)
+        self.choose_button.SetDefault()
+        self.query.Bind(wx.EVT_TEXT, self.filter_results)
+        self.results.Bind(wx.EVT_LISTBOX_DCLICK, action_handler(self, self.choose))
+        self.finish("إلغاء")
+        self.filter_results()
+        self.query.SetFocus()
+
+    def filter_results(self, event=None):
+        query = search_key(self.query.Value)
+        self.results.Freeze()
+        try:
+            self.results.Clear()
+            for index, label, key in self.customers:
+                if query in key:
+                    self.results.Append(label, index)
+            self.choose_button.Enable(bool(self.results.Count))
+            if not self.results.Count:
+                self.results.Append("لا توجد نتائج", None)
+            self.results.SetSelection(0)
+        finally:
+            self.results.Thaw()
+
+    def choose(self):
+        if not self.choose_button.IsEnabled() or self.results.Selection == wx.NOT_FOUND:
+            return
+        self.customer_index = self.results.GetClientData(self.results.Selection)
+        self.EndModal(wx.ID_OK)
 
 
 class SaleDialog(CardsDialog):
@@ -228,6 +312,10 @@ class SaleDialog(CardsDialog):
             self.customer.Append(f"{account.name}، {account.phone}", (account.id, account.phone))
         self.customer.SetSelection(0)
         self.customer.Bind(wx.EVT_CHOICE, self.change_customer)
+        search = self.button("البحث عن عميل...", self.search_customer)
+        search.Enable(self.customer.Count > 1)
+        self.SetAcceleratorTable(wx.AcceleratorTable([(wx.ACCEL_CTRL, ord("F"), search.Id)]))
+        self.Bind(wx.EVT_MENU, action_handler(self, self.search_customer), id=search.Id)
         phone_label = wx.StaticText(self, label="رقم الهاتف")
         self.phone = wx.TextCtrl(self)
         self.add_field(phone_label, self.phone)
@@ -235,6 +323,16 @@ class SaleDialog(CardsDialog):
         self.button("بيع وإصدار الإيصال", self.sell).SetDefault()
         self.finish("إلغاء")
         self.category.SetFocus()
+
+    def search_customer(self):
+        if self.customer.Count <= 1:
+            return
+        with CustomerSearchDialog(self, self.customer.GetStrings()[1:]) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            self.customer.SetSelection(dialog.customer_index)
+        self.change_customer(None)
+        self.customer.SetFocus()
 
     def change_customer(self, event):
         customer = self.customer.GetClientData(self.customer.Selection)
