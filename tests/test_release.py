@@ -18,15 +18,14 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(path.unlink)
         return path
 
-    def test_application_version_drives_both_manifests(self):
+    def test_application_version_drives_manifest(self):
         source = self.temporary_file(".py")
         source.write_text('version = "2.1"\n', encoding="utf-8")
-        paths = [self.temporary_file(".json") for _ in range(2)]
-        with patch.object(tasks, "SOURCE", source), patch.object(tasks, "MANIFESTS", paths):
+        path = self.temporary_file(".json")
+        with patch.object(tasks, "SOURCE", source), patch.object(tasks, "MANIFEST", path):
             tasks.set_version("2.10")
-            tasks.write_manifests(tasks.app_version())
-        self.assertEqual(paths[0].read_bytes(), paths[1].read_bytes())
-        data = json.loads(paths[0].read_text(encoding="utf-8"))
+            tasks.write_manifest(tasks.app_version())
+        data = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["version"], "2.10")
         self.assertTrue(data["url"].endswith("/v2.10/accountant_2.10.exe"))
 

@@ -10,8 +10,8 @@
 invoke release --number 2.2
 ```
 
-يحدّث الأمر رقم الإصدار في `accountant/application.py` ويولّد ملفي التحديث، ثم يشغّل الاختبارات ويبني المثبّت ويدفع التغييرات إلى GitHub. يرفع المثبّت إلى مسودة ويتحقق من حجمه وبصمته قبل نشر الإصدار بصفة Latest. إذا حدّثت رقم الإصدار في `application.py` مسبقًا، يكفي تشغيل `invoke release`.
+يحدّث الأمر رقم الإصدار في `accountant/application.py` ويولّد ملف التحديث `accountant_version_info.json`، ثم يشغّل الاختبارات ويبني المثبّت ويدفع التغييرات إلى GitHub. يرفع المثبّت إلى مسودة ويتحقق من حجمه وبصمته قبل نشر الإصدار بصفة Latest. إذا حدّثت رقم الإصدار في `application.py` مسبقًا، يكفي تشغيل `invoke release`.
 
-للاختبار المحلي دون نشر، استخدم `invoke test` للاختبارات و`invoke installer` لبناء المثبّت داخل `Output` و`invoke update-info` لتوليد ملفي JSON.
+للاختبار المحلي دون نشر، استخدم `invoke test` للاختبارات و`invoke installer` لبناء المثبّت داخل `Output` و`invoke update-info` لتوليد ملف التحديث.
 
-يقرأ التطبيق ملف `accountant_version_info.json` من خادم التحديثات. بعد نشر إصدار GitHub، حدّث الملف على الخادم إذا لم يكن يتزامن تلقائيًا مع المستودع. تحمل النسخة `accountant_versioninfo.json` المحتوى نفسه.
+بعد نجاح النشر على GitHub، يعرض الأمر مسار `accountant_version_info.json`. ارفع هذا الملف يدويًا إلى خادم التحديثات ثم تحقّق من رقم الإصدار ورابط التنزيل في [ملف التحديث العام](https://sulaiman-alqusaimi.com/media/versions/accountant_version_info.json).

@@ -19,7 +19,7 @@ APP = ROOT / "accountant"
 SOURCE = APP / "application.py"
 OUTPUT = ROOT / "Output"
 STAGING = APP / "build" / "installer-dist" / "accountant"
-MANIFESTS = (ROOT / "accountant_version_info.json", ROOT / "accountant_versioninfo.json")
+MANIFEST = ROOT / "accountant_version_info.json"
 
 
 def validate_version(version):
@@ -45,12 +45,11 @@ def installer_path(version):
     return OUTPUT / f"accountant_{version}.exe"
 
 
-def write_manifests(version):
+def write_manifest(version):
     name = installer_path(version).name
     url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}"
     content = json.dumps({"version": version, "url": url}) + "\n"
-    for path in MANIFESTS:
-        path.write_text(content, encoding="utf-8")
+    MANIFEST.write_text(content, encoding="utf-8")
     return url
 
 
@@ -105,8 +104,8 @@ def installer(c):
 
 @task
 def update_info(c):
-    """Generate both updater JSON filenames from application.py."""
-    print(write_manifests(app_version()))
+    """Generate accountant_version_info.json from application.py."""
+    print(write_manifest(app_version()))
 
 
 @task(help={"number": "Optional new version for application.py, e.g. 2.2"})
@@ -120,8 +119,8 @@ def release(c, number=""):
         raise Exit("Commit the source and build changes before publishing.")
     if number and number != app_version():
         set_version(version)
-    url = write_manifests(version)
-    files = [path.relative_to(ROOT).as_posix() for path in (SOURCE, *MANIFESTS)]
+    url = write_manifest(version)
+    files = [path.relative_to(ROOT).as_posix() for path in (SOURCE, MANIFEST)]
     test(c)
     installer(c)
     if git("status", "--porcelain", "--", *files):
@@ -130,4 +129,5 @@ def release(c, number=""):
     commit = git("rev-parse", "HEAD")
     git("push", "origin", "HEAD:refs/heads/master")
     github.publish(commit, installer_path(version), url)
+    print(f"Ready for manual upload to the update server: {MANIFEST}")
     git("fetch", "origin", "tag", github.tag)
