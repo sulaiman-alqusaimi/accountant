@@ -29,6 +29,32 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(data["version"], "2.10")
         self.assertTrue(data["url"].endswith("/v2.10/accountant_2.10.exe"))
 
+    def test_release_keeps_manifest_local(self):
+        def fake_git(command, *args):
+            if command == "status" and args[-1] == "accountant/application.py":
+                return " M accountant/application.py"
+            if command == "rev-parse":
+                return "commit"
+            return ""
+
+        with patch.object(tasks, "git", side_effect=fake_git) as git, \
+                patch.object(tasks, "GitHubRelease") as github, \
+                patch.object(tasks, "write_manifest", return_value="url") as generate, \
+                patch.object(tasks, "test"), patch.object(tasks, "installer"), patch("builtins.print"):
+            tasks.release.body(None)
+            generate.assert_called_once_with(tasks.app_version())
+            writes = [call.args for call in git.call_args_list if call.args[0] in ("add", "commit")]
+            self.assertEqual(len(writes), 1)
+            self.assertEqual(writes[0][-2:], ("--", "accountant/application.py"))
+            github.return_value.publish.assert_called_once_with(
+                "commit", tasks.installer_path(tasks.app_version()), "url")
+
+            git.reset_mock()
+            git.side_effect = lambda cmd, *args: tasks.MANIFEST.name if cmd == "ls-tree" else ""
+            with self.assertRaises(Exit):
+                tasks.release.body(None)
+            self.assertNotIn("push", [call.args[0] for call in git.call_args_list])
+
     def test_bad_upload_is_never_published(self):
         installer = self.temporary_file(".exe")
         installer.write_bytes(b"package")

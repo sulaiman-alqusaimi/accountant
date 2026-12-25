@@ -120,13 +120,14 @@ def release(c, number=""):
     if number and number != app_version():
         set_version(version)
     url = write_manifest(version)
-    files = [path.relative_to(ROOT).as_posix() for path in (SOURCE, MANIFEST)]
+    version_file = SOURCE.relative_to(ROOT).as_posix()
     test(c)
     installer(c)
-    if git("status", "--porcelain", "--", *files):
-        git("add", "--", *files)
-        git("commit", "--only", "-m", f"Release accountant v{version}", "--", *files)
+    if git("status", "--porcelain", "--", version_file):
+        git("commit", "--only", "-m", f"Release accountant v{version}", "--", version_file)
     commit = git("rev-parse", "HEAD")
+    if git("ls-tree", "--name-only", commit, "--", MANIFEST.name):
+        raise Exit(f"{MANIFEST.name} must stay local. Remove it from Git before publishing.")
     git("push", "origin", "HEAD:refs/heads/master")
     github.publish(commit, installer_path(version), url)
     print(f"Ready for manual upload to the update server: {MANIFEST}")

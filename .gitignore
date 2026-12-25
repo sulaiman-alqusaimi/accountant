@@ -2,6 +2,8 @@ __pycache__/
 .*
 !.gitignore
 /Output/
+/accountant_version_info.json
+/accountant_versioninfo.json
 /accountant/applicationData/
 /accountant/build/
 /accountant/dist/

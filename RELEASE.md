@@ -14,4 +14,4 @@ invoke release --number 2.2
 
 للاختبار المحلي دون نشر، استخدم `invoke test` للاختبارات و`invoke installer` لبناء المثبّت داخل `Output` و`invoke update-info` لتوليد ملف التحديث.
 
-بعد نجاح النشر على GitHub، يعرض الأمر مسار `accountant_version_info.json`. ارفع هذا الملف يدويًا إلى خادم التحديثات ثم تحقّق من رقم الإصدار ورابط التنزيل في [ملف التحديث العام](https://sulaiman-alqusaimi.com/media/versions/accountant_version_info.json).
+يبقى `accountant_version_info.json` محليًا ويتجاهله Git. بعد نجاح النشر على GitHub، يعرض الأمر مساره. ارفع هذا الملف يدويًا إلى خادم التحديثات ثم تحقّق من رقم الإصدار ورابط التنزيل في [ملف التحديث العام](https://sulaiman-alqusaimi.com/media/versions/accountant_version_info.json).
